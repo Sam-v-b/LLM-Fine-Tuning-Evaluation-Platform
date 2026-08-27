@@ -1,0 +1,66 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: finetune
+      POSTGRES_PASSWORD: finetune_secret
+      POSTGRES_DB: finetunedb
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finetune -d finetunedb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://finetune:finetune_secret@postgres:5432/finetunedb
+      MODEL_CACHE_DIR: /app/model_cache
+      ADAPTER_OUTPUT_DIR: /app/adapters
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      HF_HOME: /app/model_cache
+    volumes:
+      - model_cache:/app/model_cache
+      - adapter_storage:/app/adapters
+      - dataset_storage:/app/datasets
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # GPU support (optional): uncomment if you have an NVIDIA GPU + nvidia-container-toolkit
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    environment:
+      REACT_APP_API_URL: http://localhost:8000
+
+volumes:
+  postgres_data:
+  model_cache:
+  adapter_storage:
+  dataset_storage:
